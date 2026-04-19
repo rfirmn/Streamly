@@ -1,69 +1,152 @@
-import { useState } from 'react';
-import { Frame } from './index';
+import React, { useState, useEffect } from 'react';
+import ReactMarkdown from 'react-markdown';
+
+interface Insight {
+  id: number;
+  username: string;
+  batch_type: string;
+  content: string;
+  message_count: number;
+  created_at: string;
+}
+
+interface InsightsResponse {
+  '5m': Insight | null;
+  '20m': Insight | null;
+  '45m': Insight | null;
+}
 
 function App() {
-  const [username, setUsername] = useState<string | null>(null);
-  const [input, setInput] = useState("");
+  const [username, setUsername] = useState('');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
+  const [insights, setInsights] = useState<InsightsResponse | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
-    
-    setLoading(true);
-    setError("");
+    if (!username) return;
 
+    setLoading(true);
+    setError('');
+    
     try {
-      const res = await fetch("http://localhost:3000/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: input })
+      const cleanUsername = username.replace('@', '').trim();
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanUsername })
       });
       const data = await res.json();
-      if (data.status === "success" || res.ok) {
-        // According to contract, success is returned as { status: "success", username }
-        setUsername(input);
+
+      if (data.status === 'success') {
+        setIsLoggedIn(true);
+        fetchInsights(cleanUsername);
       } else {
-        setError(data.message || "Failed to start scraper");
+        setError(data.message || 'Gagal terhubung ke TikTok');
       }
     } catch (err) {
-      setError("Network error. Backend might be offline.");
+      setError('Server Backend tidak merespon.');
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center py-10 font-[Plus_Jakarta_Sans-Regular]">
-      {!username ? (
-        <form onSubmit={handleLogin} className="flex flex-col gap-4 p-8 bg-slate-800 rounded-3xl w-full max-w-sm border border-slate-700 shadow-xl">
-          <h1 className="text-2xl font-[Plus_Jakarta_Sans-Bold] font-bold text-slate-50 mb-2">Streamly</h1>
-          <p className="text-slate-400 text-sm mb-4 font-[Plus_Jakarta_Sans-Regular]">Log in to start tracking the live stream insights.</p>
-          {error && <div className="text-red-400 text-sm bg-red-950/50 p-3 rounded-lg border border-red-900/50 font-[Plus_Jakarta_Sans-Medium]">{error}</div>}
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-[Plus_Jakarta_Sans-Bold] font-bold text-slate-300">TikTok Username</label>
+  const fetchInsights = async (targetUser: string) => {
+    try {
+      const res = await fetch(`/api/insights?username=${targetUser}`);
+      const result = await res.json();
+      if (result.status === 'success') {
+        setInsights(result.data);
+      }
+    } catch (err) {
+      console.error('Error fetching insights:', err);
+    }
+  };
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (isLoggedIn) {
+      interval = setInterval(() => {
+        fetchInsights(username.replace('@', '').trim());
+      }, 30000); // Update every 30s
+    }
+    return () => clearInterval(interval);
+  }, [isLoggedIn, username]);
+
+  if (!isLoggedIn) {
+    return (
+      <div className="app-container">
+        <header>
+          <h1>Streamly 🚀</h1>
+          <p className="subtitle">Real-time AI TikTok Live Chat Analyzer</p>
+        </header>
+        
+        <main className="login-box">
+          <h2>Mulai Analisa Sekarang</h2>
+          <p>Masukkan username TikTok yang sedang LIVE untuk memantau sentimen audiens secara otomatis.</p>
+          <form onSubmit={handleLogin} className="input-group">
             <input 
               type="text" 
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="e.g. khabylame"
-              className="bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-50 focus:outline-none focus:border-teal-400 focus:ring-1 focus:ring-teal-400 transition-all font-[Plus_Jakarta_Sans-Regular]"
+              placeholder="Username TikTok (e.g. khabylame)"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              disabled={loading}
             />
+            <button type="submit" disabled={loading || !username}>
+              {loading ? 'Menghubungkan...' : 'Mulai'}
+            </button>
+          </form>
+          {error && <p className="error-msg">{error}</p>}
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-container">
+      <div className="dashboard">
+        <div className="dashboard-header">
+          <div>
+            <h1>Dashboard Analitik</h1>
+            <p className="subtitle">Memantau @{username.replace('@', '')}</p>
           </div>
-          <button 
-            type="submit" 
-            disabled={loading}
-            className="mt-4 w-full bg-teal-500 hover:bg-teal-400 text-slate-900 font-[Plus_Jakarta_Sans-Bold] font-bold py-3 rounded-xl transition-colors disabled:opacity-50"
-          >
-            {loading ? "Starting Scraper..." : "Start Scraper"}
+          <button onClick={() => setIsLoggedIn(false)} style={{ background: '#64748b' }}>
+            Ganti User
           </button>
-        </form>
-      ) : (
-        <Frame username={username} />
-      )}
+        </div>
+
+        <div className="insight-grid">
+          <Card title="⚡ Real-time (5m)" data={insights?.['5m']} />
+          <Card title="📈 Tren (20m)" data={insights?.['20m']} />
+          <Card title="📊 Summary (45m)" data={insights?.['45m']} />
+        </div>
+
+        <div className="status-bar">
+          <div className="spinner"></div>
+          Update otomatis setiap 30 detik...
+        </div>
+      </div>
     </div>
-  )
+  );
+}
+
+function Card({ title, data }: { title: string, data: Insight | null | undefined }) {
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h3>{title}</h3>
+        {data && <span className="badge">{data.message_count} Pesan</span>}
+      </div>
+      <div className="card-content">
+        {data ? (
+          <ReactMarkdown>{data.content}</ReactMarkdown>
+        ) : (
+          <p style={{ color: '#94a3b8', fontStyle: 'italic' }}>Menunggu data dari AI...</p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default App;
