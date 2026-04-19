@@ -1,13 +1,28 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { streamlyApi } from './services/api';
-import { ChannelFilterSection } from './ChannelFilterSection';
-import { LiveInsightsSection } from './LiveInsightsSection';
+
+interface Insight {
+  id: number;
+  username: string;
+  batch_type: string;
+  content: string;
+  message_count: number;
+  created_at: string;
+}
+
+interface InsightsResponse {
+  '5m': Insight | null;
+  '20m': Insight | null;
+  '45m': Insight | null;
+}
 
 function App() {
   const [username, setUsername] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [insights, setInsights] = useState<InsightsResponse | null>(null);
 
   const handleStartAnalysis = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,6 +37,7 @@ function App() {
 
       if (data.status === 'success') {
         setIsLoggedIn(true);
+        fetchData(cleanUsername);
       } else {
         setError(data.message || 'Gagal terhubung ke TikTok');
       }
@@ -32,50 +48,97 @@ function App() {
     }
   };
 
+  const fetchData = async (targetUser: string) => {
+    try {
+      const result = await streamlyApi.getInsights(targetUser);
+      if (result.status === 'success') {
+        setInsights(result.data);
+      }
+    } catch (err) {
+      console.error('Error polling insights:', err);
+    }
+  };
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (isLoggedIn) {
+      const cleanUsername = username.replace('@', '').trim();
+      interval = setInterval(() => fetchData(cleanUsername), 30000);
+    }
+    return () => clearInterval(interval);
+  }, [isLoggedIn, username]);
+
+  // UI Views (Login vs Dashboard)
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-['Plus_Jakarta_Sans']">
+    <div className="app-container">
       {!isLoggedIn ? (
-        <div className="login-screen w-full max-w-md">
-          <header className="text-center mb-10">
-            <h1 className="text-4xl font-bold text-rose-500 mb-2">Streamly 🚀</h1>
-            <p className="text-slate-500">Real-time AI TikTok Live Chat Analyzer</p>
+        <div className="login-screen">
+          <header>
+            <h1>Streamly 🚀</h1>
+            <p className="subtitle">Real-time AI TikTok Live Chat Analyzer</p>
           </header>
-          <main className="login-box bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center">
-            <h2 className="text-xl font-bold text-slate-800 mb-6">Mulai Analisa Baru</h2>
-            <form onSubmit={handleStartAnalysis} className="flex flex-col gap-4">
+          <main className="login-box">
+            <h2>Mulai Analisa Baru</h2>
+            <form onSubmit={handleStartAnalysis} className="input-group">
               <input 
                 type="text" 
                 placeholder="Username TikTok (e.g. khabylame)"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loading}
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all"
               />
-              <button 
-                type="submit" 
-                disabled={loading || !username}
-                className="w-full bg-rose-500 hover:bg-rose-600 disabled:bg-slate-300 text-white font-bold py-3 px-4 rounded-xl transition-all"
-              >
+              <button type="submit" disabled={loading || !username}>
                 {loading ? 'Memproses...' : 'Mulai Analisa'}
               </button>
             </form>
-            {error && <p className="text-red-500 mt-4 text-sm font-medium">{error}</p>}
+            {error && <p className="error-msg">{error}</p>}
           </main>
         </div>
       ) : (
-        <div className="flex flex-col items-center">
-          <div className="flex w-[449px] h-[850px] items-start justify-center p-4 relative bg-white rounded-[30px] shadow-xl border-[8px] border-slate-800 overflow-hidden">
-            <ChannelFilterSection />
-            <LiveInsightsSection username={username.replace('@', '').trim()} />
+        <div className="dashboard">
+          <header className="dashboard-header">
+            <div>
+              <h1>Dashboard Analitik</h1>
+              <p className="subtitle">Monitoring: <strong>@{username.replace('@', '')}</strong></p>
+            </div>
+            <button onClick={() => { setIsLoggedIn(false); setInsights(null); }} className="secondary-btn">
+              Ganti Target
+            </button>
+          </header>
+
+          <div className="insight-grid">
+            <InsightCard title="⚡ Real-time (5m)" data={insights?.['5m']} />
+            <InsightCard title="📈 Tren (20m)" data={insights?.['20m']} />
+            <InsightCard title="📊 Summary (45m)" data={insights?.['45m']} />
           </div>
-          <button 
-            onClick={() => setIsLoggedIn(false)} 
-            className="mt-8 text-slate-500 hover:text-slate-800 font-medium transition-colors"
-          >
-            ← Kembali ke Menu Awal
-          </button>
+
+          <footer className="status-bar">
+            <div className="spinner"></div>
+            Sinkronisasi otomatis aktif (30s)
+          </footer>
         </div>
       )}
+    </div>
+  );
+}
+
+function InsightCard({ title, data }: { title: string, data: Insight | null | undefined }) {
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h3>{title}</h3>
+        {data && <span className="badge">{data.message_count} Pesan Teranalisis</span>}
+      </div>
+      <div className="card-content">
+        {data ? (
+          <ReactMarkdown>{data.content}</ReactMarkdown>
+        ) : (
+          <div className="empty-state">
+            <p>Menunggu data masuk dari AI...</p>
+            <small>Biasanya muncul dalam 5 menit pertama.</small>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
