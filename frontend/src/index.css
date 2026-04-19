@@ -77,6 +77,27 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.secondary-btn {
+  background: #64748b;
+  font-size: 0.875rem;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 2rem 0;
+  color: #94a3b8;
+}
+
+.empty-state p {
+  margin: 0;
+  font-weight: 500;
+}
+
+.empty-state small {
+  display: block;
+  margin-top: 0.5rem;
+}
+
 .dashboard {
   animation: fadeIn 0.5s ease-out;
 }

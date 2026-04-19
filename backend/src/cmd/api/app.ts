@@ -6,25 +6,26 @@ import { RedisRepository } from '../../internal/repository/redis.js';
 import { AnalysisOrchestrator } from '../../internal/service/orchestrator.js';
 import { GeminiAnalyzer } from '../../internal/analyzer/gemini.js';
 
-// Simple in-memory management for active scrapers
 const activeScrapers = new Map<string, { scraper: TikTokScraper, orchestrator: AnalysisOrchestrator }>();
 
 export const createApp = (dbRepo: DatabaseRepository) => {
     const app = express();
 
+    // Pure API Middlewares
     app.use(cors());
     app.use(express.json());
-    app.use(express.static('public'));
 
-    // Login/Start Scraper
-    app.post('/api/login', async (req, res) => {
+    /**
+     * @route   POST /api/scraper/start
+     * @desc    Start scraping for a specific TikTok user
+     */
+    app.post('/api/scraper/start', async (req, res) => {
         const { username } = req.body;
-        if (!username) return res.status(400).json({ error: 'Username is required' });
+        if (!username) return res.status(400).json({ status: 'error', message: 'Username is required' });
 
         try {
-            // Check if already running
             if (activeScrapers.has(username)) {
-                return res.json({ status: 'success', message: 'Scraper already running', username });
+                return res.json({ status: 'success', message: 'Scraper already active', username });
             }
 
             const redisRepo = new RedisRepository();
@@ -37,41 +38,42 @@ export const createApp = (dbRepo: DatabaseRepository) => {
 
             activeScrapers.set(username, { scraper, orchestrator });
 
-            res.json({ status: 'success', message: 'Scraper started', username });
+            res.json({ status: 'success', message: 'Scraper initiated successfully', username });
         } catch (error) {
-            console.error('Failed to start scraper:', error);
-            res.status(500).json({ status: 'error', message: error instanceof Error ? error.message : 'Unknown error' });
+            console.error('[SCRAPER ERROR]:', error);
+            res.status(500).json({ status: 'error', message: error instanceof Error ? error.message : 'Failed to connect to TikTok' });
         }
     });
 
-    // Get latest insights for a specific user
+    /**
+     * @route   GET /api/insights
+     * @desc    Fetch AI insights for a user
+     */
     app.get('/api/insights', async (req, res) => {
+        const { username, type } = req.query;
+        
+        if (!username) {
+            return res.status(400).json({ status: 'error', message: 'Username is required' });
+        }
+
         try {
-            const username = req.query.username as string;
-            const type = req.query.type as string;
-            
-            if (type && username) {
-                const insight = await dbRepo.getLatestInsight(type, username);
+            if (type) {
+                const insight = await dbRepo.getLatestInsight(type as string, username as string);
                 return res.json({ status: 'success', data: insight });
             }
 
-            if (username) {
-                const [i5, i20, i45] = await Promise.all([
-                    dbRepo.getLatestInsight('5m', username),
-                    dbRepo.getLatestInsight('20m', username),
-                    dbRepo.getLatestInsight('45m', username)
-                ]);
+            const [i5, i20, i45] = await Promise.all([
+                dbRepo.getLatestInsight('5m', username as string),
+                dbRepo.getLatestInsight('20m', username as string),
+                dbRepo.getLatestInsight('45m', username as string)
+            ]);
 
-                return res.json({
-                    status: 'success',
-                    data: { '5m': i5, '20m': i20, '45m': i45 }
-                });
-            }
-
-            res.status(400).json({ error: 'Username is required' });
+            res.json({
+                status: 'success',
+                data: { '5m': i5, '20m': i20, '45m': i45 }
+            });
         } catch (error) {
-            console.error('API Error:', error);
-            res.status(500).json({ status: 'error', message: 'Internal server error' });
+            res.status(500).json({ status: 'error', message: 'Database query failed' });
         }
     });
 
