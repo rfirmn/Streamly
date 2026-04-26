@@ -31,7 +31,6 @@ cp .env.example .env
 Pastikan variabel berikut terisi:
 - `GEMINI_API_KEY`: API Key dari Google AI Studio.
 - `REDIS_URL`: URL instance Redis Anda.
-- `QDRANT_URL`: URL instance Qdrant Anda.
 
 ---
 
@@ -84,7 +83,6 @@ curl "http://localhost:3000/api/insights?username=khabylame&type=5m"
 - **AI**: Google Gemini 1.5 Flash (Generative & Embedding).
 - **Storage**: 
   - **Redis**: Message Broker (Queue) & Fast Insight Cache.
-  - **Qdrant**: Vector Database (Semantic Memory for Delta Analysis).
 - **Connector**: `tiktok-live-connector`.
 - **Testing**: Vitest.
 
