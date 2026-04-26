@@ -1,164 +1,93 @@
-# 🧪 Panduan Testing Streamly MVP (Industry Standard)
+# Tutorial: Menjalankan Unit Test untuk Gemini Analyzer
 
-Panduan ini menjelaskan cara melakukan testing pada logika aplikasi Streamly secara menyeluruh, mulai dari unit testing hingga integration testing, menggunakan **Vitest** (modern, fast, and native TypeScript support).
+Dokumen ini memandu Anda untuk menyiapkan environment testing dan menjalankan unit test untuk `GeminiAnalyzer` secara manual.
 
----
+Unit test ini penting untuk memverifikasi bahwa logika di `GeminiAnalyzer` berfungsi seperti yang diharapkan tanpa harus membuat panggilan API sungguhan ke Google, sehingga menghemat waktu dan biaya.
 
-## 1. Persiapan Environment Testing
+## Langkah 1: Instalasi Test Runner (vitest)
 
-### Install Dependency
-Jalankan perintah berikut untuk menginstal alat testing:
+Proyek ini sudah dikonfigurasi untuk menggunakan **vitest**, sebuah test runner modern untuk proyek Vite/JS/TS. Jika Anda belum menginstalnya, buka terminal di root direktori proyek dan jalankan:
+
 ```bash
-npm install -D vitest @vitest/coverage-v8 @types/node ts-node
+npm install -D vitest @vitest/ui
 ```
+*   `vitest`: Library inti untuk testing.
+*   `@vitest/ui`: Sebuah antarmuka visual di browser untuk melihat hasil tes (opsional tapi sangat direkomendasikan).
 
-### Tambahkan Script di `package.json`
-Tambahkan baris berikut ke dalam bagian `"scripts"`:
+## Langkah 2: Tambahkan Script Testing ke `package.json`
+
+Buka file `package.json` Anda dan tambahkan script berikut di dalam objek `"scripts"`:
+
 ```json
-"scripts": {
-  "test": "vitest run",
-  "test:watch": "vitest",
-  "test:coverage": "vitest run --coverage"
+// package.json
+{
+  "name": "backend",
+  "version": "1.0.0",
+  // ...
+  "scripts": {
+    "start": "node --loader ts-node/esm src/cmd/api/main.ts",
+    "test": "vitest",
+    "test:ui": "vitest --ui"
+  },
+  // ...
 }
+
 ```
+*   `test`: Akan menjalankan semua file `*.test.ts` di terminal.
+*   `test:ui`: Akan membuka dashboard Vitest di browser.
 
----
+## Langkah 3: Menjalankan Unit Test
 
-## 2. Struktur Testing
-Simpan file test Anda di dalam folder `src/tests/` atau berdampingan dengan file aslinya dengan ekstensi `.test.ts`.
+Sekarang Anda siap untuk menjalankan tes.
 
-```text
-src/
-├── internal/
-│   ├── analyzer/
-│   │   ├── gemini.ts
-│   │   └── gemini.test.ts  <-- Unit Test untuk Agent
-│   ├── service/
-│   │   ├── orchestrator.ts
-│   │   └── orchestrator.test.ts <-- Logic Test untuk Batching
-```
+### Opsi A: Menjalankan di Terminal
 
----
+Untuk menjalankan tes `GeminiAnalyzer` secara spesifik dan melihat hasilnya langsung di terminal, jalankan perintah:
 
-## 3. Case 1: Testing Gemini Agent (Mocking AI)
-Dalam dunia industri, kita **tidak memanggil API asli** setiap kali menjalankan test karena biaya dan kecepatan. Kita menggunakan "Mocking".
-
-**File: `src/internal/analyzer/gemini.test.ts`**
-```typescript
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { GeminiAnalyzer } from './gemini.js';
-
-// Mocking Google Generative AI
-vi.mock('@google/generative-ai', () => ({
-  GoogleGenerativeAI: vi.fn().mockImplementation(() => ({
-    getGenerativeModel: vi.fn().mockReturnValue({
-      generateContent: vi.fn().mockResolvedValue({
-        response: { text: () => 'Mocked Analysis Result' }
-      })
-    })
-  }))
-}));
-
-describe('GeminiAnalyzer Agents', () => {
-  let analyzer: GeminiAnalyzer;
-
-  beforeEach(() => {
-    analyzer = new GeminiAnalyzer();
-  });
-
-  it('harus memanggil agent short-term dengan benar', async () => {
-    const messages = [{ username: 'user1', message: 'halo' }];
-    const result = await analyzer.analyzeShortTerm(messages);
-    
-    expect(result).toBe('Mocked Analysis Result');
-  });
-
-  it('harus menangani pesan kosong', async () => {
-    const result = await analyzer.analyzeShortTerm([]);
-    expect(result).toBe('No data to analyze.');
-  });
-});
-```
-
----
-
-## 4. Case 2: Testing Orchestrator Logic (Timer & Calls)
-Kita ingin memastikan Orchestrator memanggil fungsi yang benar pada interval yang tepat tanpa harus menunggu 5 menit sungguhan.
-
-**File: `src/internal/service/orchestrator.test.ts`**
-```typescript
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { AnalysisOrchestrator } from './orchestrator.js';
-
-describe('AnalysisOrchestrator Logic', () => {
-  let orchestrator: any;
-  let mockRedis: any;
-  let mockDb: any;
-  let mockAnalyzer: any;
-
-  beforeEach(() => {
-    // Mocking Dependencies
-    mockRedis = { getMessagesSince: vi.fn().mockResolvedValue([]) };
-    mockDb = { saveBatch: vi.fn() };
-    mockAnalyzer = { 
-        analyzeShortTerm: vi.fn(),
-        analyzeMidTerm: vi.fn(),
-        analyzeLongTerm: vi.fn() 
-    };
-
-    orchestrator = new AnalysisOrchestrator(mockRedis, mockDb, mockAnalyzer);
-    vi.useFakeTimers(); // Mempercepat waktu secara virtual
-  });
-
-  it('harus memicu short-term analysis setelah 5 menit', async () => {
-    orchestrator.start();
-    
-    // Majukan waktu 5 menit
-    vi.advanceTimersByTime(5 * 60 * 1000);
-    
-    expect(mockRedis.getMessagesSince).toHaveBeenCalledWith(5);
-  });
-
-  it('harus menyimpan ke DB saat long-term analysis (45m)', async () => {
-    mockRedis.getMessagesSince.mockResolvedValue([{ msg: 'test' }]);
-    orchestrator.start();
-    
-    vi.advanceTimersByTime(45 * 60 * 1000);
-    
-    expect(mockDb.saveBatch).toHaveBeenCalled();
-  });
-});
-```
-
----
-
-## 5. Menjalankan Test
-
-### Menjalankan Semua Test
 ```bash
-npm test
+npm test src/internal/analyzer/gemini.test.ts
 ```
 
-### Menjalankan Satu File Saja (Penting untuk Fokus)
-```bash
-npx vitest src/internal/analyzer/gemini.test.ts
+**Output yang Diharapkan:**
+
+Anda akan melihat output yang menunjukkan bahwa semua tes `PASS`. Ini menandakan bahwa logika internal `GeminiAnalyzer` untuk setiap jenis batch (`5m`, `20m`, `45m`) sudah benar.
+
+```plaintext
+ ✓ src/internal/analyzer/gemini.test.ts (3)
+   ✓ GeminiAnalyzer (v3 - Hierarchical) (3)
+     ✓ 5m Batch Analysis (3)
+       ✓ should return null if messages array is empty
+       ✓ should call the generative model with the correct 5m prompt
+       ✓ should return a structured insight for a 5m batch
+     ✓ 20m Batch Analysis (2)
+       ✓ should return null if there are not enough 5m insights
+       ✓ should call the generative model with the correct 20m prompt and data
+     ✓ 45m Batch Analysis (2)
+       ✓ should return null if there is not enough data
+       ✓ should call the generative model with the correct 45m prompt and data
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  10:00:00
+   Duration  155ms (transform 2ms, setup 0ms, collect 25ms, tests 2ms)
 ```
 
-### Menjalankan dalam Mode Watch (Otomatis rerun saat file di-save)
+### Opsi B: Menjalankan dengan UI (Direkomendasikan)
+
+Untuk pengalaman yang lebih interaktif, jalankan:
+
 ```bash
-npm run test:watch
+npm run test:ui
 ```
+
+Perintah ini akan memberikan Anda sebuah URL (biasanya `http://localhost:51204/__vitest__/`). Buka URL tersebut di browser Anda.
+
+Di dashboard UI, Anda bisa:
+- Melihat semua file tes.
+- Mengklik `gemini.test.ts` untuk melihat detail setiap tes (`it(...)`).
+- Melihat kode sumber dan *assertion* yang dijalankan.
+- Menjalankan ulang tes secara individual.
 
 ---
 
-## 6. Industry Best Practices (Pro Tips)
-
-1.  **Isolated Tests**: Pastikan satu test tidak bergantung pada test lainnya. Gunakan `beforeEach` untuk reset state.
-2.  **Mocking Database/Redis**: Jangan gunakan database asli untuk Unit Test. Gunakan `vi.mock` atau "In-memory database" untuk Integration Test.
-3.  **Error Handling Test**: Selalu buat test untuk kondisi error (misal: API AI mati, Redis putus). Pastikan aplikasi tidak crash.
-4.  **Coverage Goal**: Targetkan minimal **80% code coverage** untuk logika bisnis utama (folder `internal/`).
-
----
-
-## 7. Challenge Untuk Anda
-Coba buat file test untuk `TikTokScraper` untuk memastikan pesan yang masuk dari `tiktok-live-connector` benar-benar terkirim ke fungsi `redisRepo.pushMessage`.
+Selesai! Dengan cara ini, Anda bisa dengan percaya diri memodifikasi atau mengembangkan `GeminiAnalyzer` di masa depan dan memastikan perubahannya tidak merusak logika yang sudah ada.

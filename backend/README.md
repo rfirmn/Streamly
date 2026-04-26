@@ -1,37 +1,37 @@
-# 🚀 Streamly MVP - TikTok Live Chat Analyzer
+# 🚀 Streamly v2 - TikTok Live Chat Insight Engine
 
-Streamly adalah platform analisis real-time untuk TikTok Live Chat menggunakan AI (Gemini 1.5 Flash). Sistem ini menangkap pesan chat, menyimpannya di Redis sebagai buffer, lalu menganalisisnya secara berkala (5m, 20m, 45m) untuk memberikan wawasan mendalam tentang audiens.
+Streamly v2 adalah platform analisis real-time untuk TikTok Live Chat yang menggunakan AI (Gemini 1.5 Flash) dan Vector Database (Qdrant). Sistem ini menangkap pesan chat, memprosesnya melalui pipeline asinkron, dan memberikan analisis mendalam (Delta Analysis) berdasarkan konteks historis dalam tiga jendela waktu: 5 menit, 20 menit, dan 45 menit.
 
 ## 🏗️ Persiapan Infrastruktur
 
-Aplikasi ini membutuhkan **MySQL** untuk penyimpanan permanen dan **Redis** untuk manajemen pesan chat real-time.
+Aplikasi ini membutuhkan **Redis** untuk antrian pesan & cache, serta **Qdrant** untuk penyimpanan vektor (memori jangka panjang).
 
-### 1. Menggunakan Docker (Rekomendasi)
-Jalankan perintah berikut untuk menyiapkan kedua database secara instan:
+### Menggunakan Docker (Rekomendasi)
+Jalankan perintah berikut untuk menyiapkan infrastruktur secara instan:
+
 ```bash
-# Jalankan MySQL
-docker run --name streamly-mysql -e MYSQL_ROOT_PASSWORD=password -e MYSQL_DATABASE=streamly_db -p 3306:3306 -d mysql:latest
-
 # Jalankan Redis
 docker run --name streamly-redis -p 6379:6379 -d redis:latest
+
 ```
 
-### 2. Konfigurasi Environment
-Buat file `.env` di root direktori dan isi dengan konfigurasi berikut:
-```env
-# Database
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=password
-DB_NAME=streamly_db
-DB_PORT=3306
-
-# Redis
-REDIS_URL=redis://localhost:6379
-
-# AI
-GEMINI_API_KEY=isi_dengan_api_key_google_ai_studio
+*Catatan: MySQL bersifat opsional/sekunder pada versi ini, namun jika diperlukan Anda dapat menjalankannya di port 3306.*
+```bash
+# mysql opsional
+docker run --name streamly-mysql -e MYSQL_ROOT_PASSWORD=password -e MYSQL_DATABASE=streamly_db -p 3306:3306 -d mysql:latest
 ```
+
+### Konfigurasi Environment
+Salin `.env.example` menjadi `.env` dan isi nilai yang diperlukan:
+
+```bash
+cp .env.example .env
+```
+
+Pastikan variabel berikut terisi:
+- `GEMINI_API_KEY`: API Key dari Google AI Studio.
+- `REDIS_URL`: URL instance Redis Anda.
+- `QDRANT_URL`: URL instance Qdrant Anda.
 
 ---
 
@@ -42,59 +42,55 @@ GEMINI_API_KEY=isi_dengan_api_key_google_ai_studio
 npm install
 ```
 
-### 2. Jalankan API & Dashboard
-Sistem ini dilengkapi dengan **Auto-Schema Initialization**, sehingga tabel database akan dibuat secara otomatis saat pertama kali dijalankan.
+### 2. Jalankan API Server
+API Server bertindak sebagai pusat kendali yang mengelola Scraper dan Orchestrator.
 ```bash
 npm run api
 ```
-Setelah dijalankan, akses dashboard di: **`http://localhost:3000`**
+Setelah dijalankan, API akan tersedia di: **`http://localhost:3000`**
 
 ---
 
-## 🧪 Menguji Fitur MVP (Step-by-Step)
+## 🧪 Menguji Fitur v2 (Step-by-Step)
 
-Untuk memastikan seluruh pipeline berjalan sesuai desain MVP, ikuti langkah berikut:
-
-### Langkah 1: Aktivasi Scraper
-1. Buka browser ke `http://localhost:3000`.
-2. Masukkan username TikTok yang **sedang LIVE** saat ini (contoh: `khabylame`).
-3. Klik **"Mulai Analisa"**.
-4. Cek terminal: Anda harus melihat log `[REALTIME]` setiap kali ada pesan chat masuk dari TikTok.
-
-### Langkah 2: Verifikasi Real-time Analysis (5 Menit)
-1. Biarkan aplikasi berjalan selama minimal 5 menit.
-2. Backend akan memicu **Short-term Agent**.
-3. Cek kartu **"⚡ Real-time (5m)"** di dashboard. Kartu tersebut akan terupdate dengan ringkasan sentimen chat terbaru.
-
-### Langkah 3: Verifikasi Database & API
-1. Anda bisa mengecek tabel `insights` di database MySQL untuk melihat data yang tersimpan secara permanen.
-2. Atau coba akses endpoint API secara langsung:
-   - `http://localhost:3000/api/insights?username=USERNAME_ANDA`
-
-### Langkah 4: Testing Internal
-Jika Anda ingin memastikan kode berjalan stabil, jalankan rangkaian test yang tersedia:
+### Langkah 1: Aktivasi Analisis
+Gunakan endpoint login untuk memulai proses penarikan data dan analisis bagi user tertentu.
 ```bash
-# Test Scraper
-npx vitest src/internal/scraper/scraper.test.ts
+curl -X POST http://localhost:3000/api/login \
+     -H "Content-Type: application/json" \
+     -d '{"username": "khabylame"}'
+```
 
-# Test API
-npx vitest src/cmd/api/api.test.ts
+### Langkah 2: Tunggu Proses Batch
+Sistem akan bekerja di balik layar:
+- **Scraper** mendorong chat ke Redis.
+- **Orchestrator** mengambil batch chat setiap 5, 20, dan 45 menit.
+- **Gemini** melakukan analisis dengan membandingkan data saat ini dengan memori di **Qdrant**.
 
-# Test Database Repository
-npx vitest src/internal/repository/db.test.ts
+### Langkah 3: Ambil Insight
+Ambil hasil analisis terbaru melalui endpoint insights:
+```bash
+# Mengambil semua tipe insight (5m, 20m, 45m)
+curl http://localhost:3000/api/insights?username=khabylame
+
+# Mengambil tipe spesifik (contoh: 5m)
+curl "http://localhost:3000/api/insights?username=khabylame&type=5m"
 ```
 
 ---
 
 ## 🛠️ Tech Stack
 - **Backend**: Node.js (TypeScript), Express.
-- **AI**: Google Gemini 1.5 Flash.
-- **Storage**: MySQL (Insights & Logs), Redis (Chat Buffer).
+- **AI**: Google Gemini 1.5 Flash (Generative & Embedding).
+- **Storage**: 
+  - **Redis**: Message Broker (Queue) & Fast Insight Cache.
+  - **Qdrant**: Vector Database (Semantic Memory for Delta Analysis).
 - **Connector**: `tiktok-live-connector`.
-- **Testing**: Vitest, Supertest.
+- **Testing**: Vitest.
 
 ---
 
-## 💡 Catatan Penting
-- **TikTok Rate Limit**: Jika koneksi gagal, pastikan username tersebut memang sedang Live. TikTok terkadang membatasi koneksi jika terlalu sering melakukan request dalam waktu singkat.
-- **Auto-Update**: Dashboard melakukan polling setiap 60 detik untuk memperbarui data tampilan.
+## 💡 Fitur Unggulan v2
+- **Temporal Zoom**: Analisis otomatis dalam 3 rentang waktu berbeda.
+- **Delta Analysis**: Menghasilkan tren sentimen (`rising`, `falling`, `stable`) dengan membandingkan batch saat ini dengan data historis di Qdrant.
+- **Actionable Insights**: AI tidak hanya merangkum, tapi memberikan saran konkret untuk streamer.

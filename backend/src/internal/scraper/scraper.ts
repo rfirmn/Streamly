@@ -1,27 +1,29 @@
 import { TikTokLiveConnection, WebcastEvent } from 'tiktok-live-connector';
 import { RedisRepository } from '../repository/redis.js';
-import { DatabaseRepository } from '../repository/db.js';
 import { config } from '../../configs/config.js';
 
+/**
+ * Connects to a TikTok Live stream and pushes chat messages into a user-specific
+ * Redis queue.
+ */
 export class TikTokScraper {
     private connection: TikTokLiveConnection;
     private redisRepo: RedisRepository;
-    private dbRepo: DatabaseRepository;
-    private username: string;
+    private targetUsername: string;
 
     constructor(
-        username: string,
+        targetUsername: string,
         redisRepo: RedisRepository,
-        dbRepo: DatabaseRepository
     ) {
-        this.username = username;
+        this.targetUsername = targetUsername;
         this.redisRepo = redisRepo;
-        this.dbRepo = dbRepo;
 
-        this.connection = new TikTokLiveConnection(this.username, {
+        this.connection = new TikTokLiveConnection(this.targetUsername, {
             signServerOptions: config.tiktok.signApiKey ? {
                 apiKey: config.tiktok.signApiKey
-            } : undefined
+            } : undefined,
+            // Add other relevant options if needed
+            disableEulerFallbacks: true,
         });
 
         this.setupEventListeners();
@@ -31,39 +33,44 @@ export class TikTokScraper {
         this.connection.on(WebcastEvent.CHAT, async (data) => {
             const chatLog = {
                 timestamp: new Date().toISOString(),
-                username: data.user.uniqueId,
+                // Using displayId for better readability, but uniqueId is safer for uniqueness
+                user: data.user.displayId, 
                 message: data.comment
             };
 
-            console.log(`[REALTIME] ${chatLog.username}: ${chatLog.message}`);
+            console.log(`[SCRAPER][${this.targetUsername}] ${chatLog.user}: ${chatLog.message}`);
             
             try {
-                await this.redisRepo.pushMessage(chatLog);
+                // Push to the queue for the specific user we are tracking
+                await this.redisRepo.pushMessage(this.targetUsername, chatLog);
             } catch (err) {
-                console.error('Redis Push Error:', err);
+                console.error(`[SCRAPER][${this.targetUsername}] Redis Push Error:`, err);
             }
         });
 
         this.connection.on(WebcastEvent.STREAM_END, () => {
-            console.info('Stream ended by host.');
-            this.stop();
+            console.info(`[SCRAPER][${this.targetUsername}] Stream ended by host.`);
+            // The orchestrator will handle the cleanup.
+        });
+
+        this.connection.on('disconnect', () => {
+            console.info(`[SCRAPER][${this.targetUsername}] Disconnected from TikTok Live.`);
         });
     }
 
     public async start() {
         try {
             const state = await this.connection.connect();
-            console.info(`Connected to roomId ${state.roomId} for user ${this.username}`);
+            console.info(`[SCRAPER][${this.targetUsername}] Connected to roomId ${state.roomId}.`);
         } catch (err) {
-            console.error('Failed to connect to TikTok:', err);
+            console.error(`[SCRAPER][${this.targetUsername}] Failed to connect to TikTok:`, err);
             throw err;
         }
     }
 
-    public async stop() {
+    public stop() {
+        // Just disconnect from TikTok. Redis connection is managed centrally.
         this.connection.disconnect();
-        await this.redisRepo.disconnect();
-        await this.dbRepo.close();
-        // Removed process.exit(0) to allow orchestrator to handle shutdown or let main handle it
+        console.log(`[SCRAPER][${this.targetUsername}] Disconnect signal sent.`);
     }
 }
